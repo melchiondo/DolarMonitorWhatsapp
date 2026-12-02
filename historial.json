@@ -1,11 +1,4 @@
 [
-  {"fecha":"27/11/2026 13:06:52","casa":"cripto","nombre":"Cripto","valor":1758.08,"variacion":2.47},
-  {"fecha":"27/11/2026 14:07:27","casa":"oficial","nombre":"Oficial","valor":1625.00,"variacion":5.00},
-  {"fecha":"27/11/2026 14:07:27","casa":"blue","nombre":"Blue","valor":1695.00,"variacion":-5.00},
-  {"fecha":"27/11/2026 14:07:27","casa":"bolsa","nombre":"Bolsa","valor":1668.90,"variacion":3.70},
-  {"fecha":"27/11/2026 14:07:27","casa":"cripto","nombre":"Cripto","valor":1764.52,"variacion":6.44},
-  {"fecha":"27/11/2026 14:07:27","casa":"tarjeta","nombre":"Tarjeta","valor":2112.50,"variacion":6.50},
-  {"fecha":"27/11/2026 15:03:02","casa":"bolsa","nombre":"Bolsa","valor":1663.00,"variacion":-5.90},
   {"fecha":"27/11/2026 15:03:02","casa":"contadoconliqui","nombre":"Contado con liquidación","valor":1754.50,"variacion":-5.80},
   {"fecha":"27/11/2026 15:03:02","casa":"mayorista","nombre":"Mayorista","valor":1601.50,"variacion":1.50},
   {"fecha":"27/11/2026 15:03:02","casa":"cripto","nombre":"Cripto","valor":1753.10,"variacion":-11.42},
@@ -48,5 +41,12 @@
   {"fecha":"30/11/2026 17:08:42","casa":"bolsa","nombre":"Bolsa","valor":1668.40,"variacion":17.20},
   {"fecha":"30/11/2026 17:08:42","casa":"contadoconliqui","nombre":"Contado con liquidación","valor":1752.60,"variacion":8.40},
   {"fecha":"30/11/2026 17:08:42","casa":"cripto","nombre":"Cripto","valor":1744.65,"variacion":-2.85},
-  {"fecha":"30/11/2026 18:04:13","casa":"cripto","nombre":"Cripto","valor":1742.44,"variacion":-2.21}
+  {"fecha":"30/11/2026 18:04:13","casa":"cripto","nombre":"Cripto","valor":1742.44,"variacion":-2.21},
+  {"fecha":"01/12/2026 23:54:29","casa":"oficial","nombre":"Oficial","valor":1640.00,"variacion":10.00},
+  {"fecha":"01/12/2026 23:54:29","casa":"blue","nombre":"Blue","valor":1665.00,"variacion":-15.00},
+  {"fecha":"01/12/2026 23:54:29","casa":"bolsa","nombre":"Bolsa","valor":1659.70,"variacion":-8.70},
+  {"fecha":"01/12/2026 23:54:29","casa":"contadoconliqui","nombre":"Contado con liquidación","valor":1747.10,"variacion":-5.50},
+  {"fecha":"01/12/2026 23:54:29","casa":"mayorista","nombre":"Mayorista","valor":1617.00,"variacion":7.00},
+  {"fecha":"01/12/2026 23:54:29","casa":"cripto","nombre":"Cripto","valor":1744.84,"variacion":2.40},
+  {"fecha":"01/12/2026 23:54:29","casa":"tarjeta","nombre":"Tarjeta","valor":2132.00,"variacion":13.00}
 ]
