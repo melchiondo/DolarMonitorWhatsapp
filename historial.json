@@ -1,10 +1,4 @@
 [
-  {"fecha":"27/11/2026 16:03:34","casa":"mayorista","nombre":"Mayorista","valor":1605.00,"variacion":3.50},
-  {"fecha":"27/11/2026 16:03:34","casa":"cripto","nombre":"Cripto","valor":1748.55,"variacion":-4.55},
-  {"fecha":"27/11/2026 17:04:12","casa":"bolsa","nombre":"Bolsa","valor":1661.90,"variacion":3.40},
-  {"fecha":"27/11/2026 17:04:12","casa":"cripto","nombre":"Cripto","valor":1749.57,"variacion":1.02},
-  {"fecha":"27/11/2026 18:04:48","casa":"cripto","nombre":"Cripto","valor":1742.22,"variacion":-7.35},
-  {"fecha":"28/11/2026 14:37:50","casa":"cripto","nombre":"Cripto","valor":1743.95,"variacion":1.73},
   {"fecha":"28/11/2026 15:07:58","casa":"cripto","nombre":"Cripto","valor":1748.71,"variacion":4.76},
   {"fecha":"28/11/2026 20:44:10","casa":"cripto","nombre":"Cripto","valor":1740.16,"variacion":-8.55},
   {"fecha":"29/11/2026 14:57:01","casa":"cripto","nombre":"Cripto","valor":1741.29,"variacion":1.13},
@@ -48,5 +42,11 @@
   {"fecha":"02/12/2026 23:33:47","casa":"blue","nombre":"Blue","valor":1670.00,"variacion":5.00},
   {"fecha":"02/12/2026 23:33:47","casa":"contadoconliqui","nombre":"Contado con liquidación","valor":1750.70,"variacion":3.60},
   {"fecha":"02/12/2026 23:33:47","casa":"mayorista","nombre":"Mayorista","valor":1615.00,"variacion":-2.00},
-  {"fecha":"02/12/2026 23:33:47","casa":"cripto","nombre":"Cripto","valor":1744.02,"variacion":5.03}
+  {"fecha":"02/12/2026 23:33:47","casa":"cripto","nombre":"Cripto","valor":1744.02,"variacion":5.03},
+  {"fecha":"03/12/2026 12:47:44","casa":"oficial","nombre":"Oficial","valor":1645.00,"variacion":5.00},
+  {"fecha":"03/12/2026 12:47:44","casa":"blue","nombre":"Blue","valor":1675.00,"variacion":5.00},
+  {"fecha":"03/12/2026 12:47:44","casa":"bolsa","nombre":"Bolsa","valor":1660.80,"variacion":1.10},
+  {"fecha":"03/12/2026 12:47:44","casa":"mayorista","nombre":"Mayorista","valor":1619.00,"variacion":4.00},
+  {"fecha":"03/12/2026 12:47:44","casa":"cripto","nombre":"Cripto","valor":1749.43,"variacion":5.41},
+  {"fecha":"03/12/2026 12:47:44","casa":"tarjeta","nombre":"Tarjeta","valor":2138.50,"variacion":6.50}
 ]
