@@ -1,5 +1,5 @@
 {
-  "actualizado": "06/12/2026 04:45:00",
+  "actualizado": "07/12/2026 10:44:22",
   "campo": "venta",
   "ganando": "dolar",
   "_nota": "valor = ultima referencia avisada de cada cotizacion, no necesariamente el valor vivo",
@@ -9,7 +9,7 @@
     {"casa":"bolsa","nombre":"Bolsa","valor":1659.40},
     {"casa":"contadoconliqui","nombre":"Contado con liquidación","valor":1749.70},
     {"casa":"mayorista","nombre":"Mayorista","valor":1621.00},
-    {"casa":"cripto","nombre":"Cripto","valor":1744.69},
+    {"casa":"cripto","nombre":"Cripto","valor":1773.69},
     {"casa":"tarjeta","nombre":"Tarjeta","valor":2138.50}
   ]
 }
