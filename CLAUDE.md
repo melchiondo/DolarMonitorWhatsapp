@@ -128,11 +128,16 @@ tiene defaults que coinciden con los valores actuales):
 | `CAMPO` | `venta` o `compra` |
 | `CASAS` | Cotizaciones a seguir (vacío = todas) |
 | `CASAS_DESTACADAS` | Van primero en el WhatsApp, con 🚨 y en negrita |
-| `TNA_PESOS` | TNA del FCI. **Actualizar cuando cambie la tasa** |
+| `TNA_PESOS` | TNA del FCI si `TASAS_PESOS` está vacío |
+| `TASAS_PESOS` | Tramos de TNA del FCI (`dd/MM/yyyy:tna,...`). **Agregar un tramo cuando cambie la tasa** |
 | `FECHA_REFERENCIA` | Fecha de entrada a la posición (dd/MM/yyyy) |
 | `VALOR_REFERENCIA` | Cotización de ese día |
 | `CASA_REFERENCIA` | Contra qué cotización se mide la carrera |
 | `IPC_ESTIMADO` | IPC mensual (%) para los meses sin dato en `inflacion.json` |
+| `DOLARIZACION_*` | Compra de dólares ya hecha: `FECHA`, `PRECIO` efectivo, `TASA_USD` y `VENCIMIENTO`. Vacío = no se muestra |
+
+**Nunca poner montos en el repo ni en la página**: es pública. Solo tasas,
+fechas y precios. Las cuentas con montos se hacen fuera del monitor.
 
 Si el dueño pasa a dolarizar vía MEP en vez de oficial, hay que cambiar
 `CASA_REFERENCIA` a `bolsa` **y** ajustar `VALOR_REFERENCIA` al MEP de la fecha

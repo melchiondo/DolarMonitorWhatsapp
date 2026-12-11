@@ -68,6 +68,15 @@ import java.util.regex.Pattern;
  *   CAMPO               "venta" o "compra" (default venta)
  *   CASAS               lista separada por comas, vacio = todas
  *   TNA_PESOS           TNA nominal anual de tu posicion en pesos (default 17.5)
+ *   TASAS_PESOS         tramos de TNA con fecha de inicio, por ejemplo
+ *                       "03/09/2026:17.5,23/11/2026:19". Si esta vacio se usa
+ *                       TNA_PESOS para todo el periodo
+ *   DOLARIZACION_FECHA, DOLARIZACION_PRECIO, DOLARIZACION_TASA_USD,
+ *   DOLARIZACION_VENCIMIENTO
+ *                       una compra de dolares ya hecha (fecha, precio efectivo
+ *                       pagado, tasa anual en dolares y vencimiento). Si la
+ *                       fecha esta vacia, esa seccion no aparece. Solo precios
+ *                       y tasas: el monitor nunca guarda montos
  *   FECHA_REFERENCIA    dd/MM/yyyy en que entraste a la posicion
  *   VALOR_REFERENCIA    cotizacion de ese dia
  *   CASA_REFERENCIA     que cotizacion usar para la carrera (default oficial)
@@ -97,6 +106,8 @@ public class DolarMonitor {
 
     /** Margen para no disparar la alerta de cruce con cada oscilacion sobre cero. */
     private static final double BANDA_CRUCE = 0.0025;   // 0,25 puntos porcentuales
+    /** Con cuantos dias de anticipacion avisar que vence la colocacion en dolares. */
+    private static final int DIAS_AVISO_VENCIMIENTO = 7;
 
     private final double umbralPesos;
     private final double umbralPorcentaje;
@@ -107,7 +118,12 @@ public class DolarMonitor {
     private final String callmebotPhone;
     private final String callmebotApikey;
 
+    /** TNA vigente hoy (la del ultimo tramo). */
     private final double tnaPesos;
+    /** Tramos de tasa del FCI, ordenados por fecha de inicio. */
+    private final List<Tramo> tramosTasa;
+    /** Dolarizacion parcial ya hecha, o null si no hay. */
+    private final Dolarizacion dolarizacion;
     private final LocalDate fechaReferencia;
     private final double valorReferencia;
     private final String casaReferencia;
@@ -116,7 +132,24 @@ public class DolarMonitor {
 
     private final HttpClient http = HttpClient.newHttpClient();
 
-    private record Cotizacion(String casa, String nombre, double valor) {}
+    /** valor es el del CAMPO elegido; compra es siempre el precio de compra (puede faltar). */
+    private record Cotizacion(String casa, String nombre, double valor, Double compra) {}
+
+    /** Un tramo de tasa del FCI: desde esa fecha rige esa TNA (fraccion). */
+    private record Tramo(LocalDate desde, double tna) {}
+
+    /** Una compra de dolares ya hecha: precio efectivo pagado y a que tasa quedaron puestos. */
+    private record Dolarizacion(LocalDate fecha, double precio, double tasaUsd, LocalDate vencimiento) {}
+
+    /**
+     * Como viene esa compra. equilibrio es el precio del dolar al que empata con
+     * haber dejado los pesos en el FCI; equilibrioVenc, lo mismo al vencimiento
+     * (proyectando la tasa vigente hoy). Se compara contra la venta si te
+     * quedas en dolares y contra la compra si volves a pesos.
+     */
+    private record OpDolar(long dias, double rentaPesos, double rendVenta, Double rendCompra,
+                           double equilibrio, double equilibrioVenc, long diasAlVenc,
+                           double venta, Double compra) {}
 
     private record Cambio(String casa, String nombre, double anterior, double actual) {
         double diferencia() { return actual - anterior; }
@@ -133,8 +166,13 @@ public class DolarMonitor {
     private record Punto(String fecha, double valor, double carry, double deval, Double infl) {}
 
     /** Estado calculado de la carrera en este instante. */
-    private record Carrera(long dias, double carry, double deval, double equilibrio, double valorActual) {
+    private record Carrera(long dias, double carry, double deval, double equilibrio, double valorActual,
+                           Double compraActual) {
         double ventaja() { return carry - deval; }
+        /** Si hoy volvieras a pesos, vendiendo al precio de compra. */
+        Double devalNeta(double referencia) {
+            return compraActual == null ? null : compraActual / referencia - 1;
+        }
         boolean ganaPesos() { return ventaja() >= 0; }
         double brechaPesos() { return valorActual - equilibrio; }
     }
@@ -167,10 +205,30 @@ public class DolarMonitor {
                 ? List.of()
                 : List.of(destacadas.toLowerCase(Locale.ROOT).split("\\s*,\\s*"));
 
-        this.tnaPesos = Double.parseDouble(env("TNA_PESOS", "17.5")) / 100.0;
         this.valorReferencia = Double.parseDouble(env("VALOR_REFERENCIA", "1530"));
         this.casaReferencia = env("CASA_REFERENCIA", "oficial");
         this.fechaReferencia = LocalDate.parse(env("FECHA_REFERENCIA", "03/09/2026"), FORMATO_FECHA);
+
+        List<Tramo> tramos = new ArrayList<>();
+        for (String t : env("TASAS_PESOS", "").trim().split("\\s*,\\s*")) {
+            if (t.isBlank()) continue;
+            String[] partes = t.split("\\s*:\\s*");
+            tramos.add(new Tramo(LocalDate.parse(partes[0], FORMATO_FECHA),
+                    Double.parseDouble(partes[1]) / 100.0));
+        }
+        if (tramos.isEmpty()) {
+            tramos.add(new Tramo(fechaReferencia, Double.parseDouble(env("TNA_PESOS", "17.5")) / 100.0));
+        }
+        tramos.sort(Comparator.comparing(Tramo::desde));
+        this.tramosTasa = List.copyOf(tramos);
+        this.tnaPesos = tramos.get(tramos.size() - 1).tna();
+
+        String fechaDolar = env("DOLARIZACION_FECHA", "").trim();
+        this.dolarizacion = fechaDolar.isEmpty() ? null : new Dolarizacion(
+                LocalDate.parse(fechaDolar, FORMATO_FECHA),
+                Double.parseDouble(env("DOLARIZACION_PRECIO", "0")),
+                Double.parseDouble(env("DOLARIZACION_TASA_USD", "0")) / 100.0,
+                LocalDate.parse(env("DOLARIZACION_VENCIMIENTO", fechaDolar), FORMATO_FECHA));
         this.ipcEstimado = Double.parseDouble(env("IPC_ESTIMADO", "2.0")) / 100.0;
     }
 
@@ -227,11 +285,25 @@ public class DolarMonitor {
         // ---- La otra carrera: contra los precios ----
         Real real = calcularReal(carrera);
 
+        // ---- La compra de dolares ya hecha ----
+        OpDolar op = calcularDolarizacion(carrera);
+        String signoOpGuardado = cargarCampoEstado("dolarizacion");
+        String signoOp = signoDolarizacion(op, signoOpGuardado);
+        boolean huboCruceOp = op != null && signoOpGuardado != null
+                && signoOp != null && !signoOpGuardado.equals(signoOp);
+        String vencAvisado = cargarCampoEstado("avisoVencimiento");
+        String vencTexto = dolarizacion == null ? null : dolarizacion.vencimiento().format(FORMATO_FECHA);
+        boolean avisarVenc = op != null && op.diasAlVenc() >= 0 && op.diasAlVenc() <= DIAS_AVISO_VENCIMIENTO
+                && !vencTexto.equals(vencAvisado);
+        if (avisarVenc) vencAvisado = vencTexto;
+        boolean estadoOpNuevo = op != null && signoOpGuardado == null && signoOp != null;
+
         // ---- Serie diaria ----
         List<Punto> serie = cargarSerie();
         boolean diaNuevo = carrera != null && agregarPuntoDelDia(serie, carrera, real);
 
-        if (cambios.isEmpty() && !hayNuevas && !huboCruce && !diaNuevo) {
+        if (cambios.isEmpty() && !hayNuevas && !huboCruce && !diaNuevo
+                && !huboCruceOp && !avisarVenc && !estadoOpNuevo) {
             System.out.printf("[%s] %d cotizaciones sin novedades, no se toca nada.%n",
                     ahora(), actuales.size());
             return;
@@ -253,6 +325,14 @@ public class DolarMonitor {
             System.out.printf("[%s] LA CARRERA SE DIO VUELTA: ahora gana %s.%n",
                     ahora(), signoActual.equals("pesos") ? "el FCI en pesos" : "el dolar");
         }
+        if (huboCruceOp) {
+            mensajes.add(mensajeCruceDolarizacion(op, signoOp));
+            System.out.printf("[%s] La compra de dolares cruzo su equilibrio: ahora %s.%n", ahora(), signoOp);
+        }
+        if (avisarVenc) {
+            mensajes.add(mensajeVencimiento(op));
+            System.out.printf("[%s] Faltan %d dias para el vencimiento.%n", ahora(), op.diasAlVenc());
+        }
         if (!mensajes.isEmpty()) {
             notificarWhatsapp(String.join("\n\n———\n\n", mensajes));
         }
@@ -266,9 +346,9 @@ public class DolarMonitor {
             nuevasReferencias.put(c.casa(), c.actual());
         }
 
-        guardarEstado(actuales, nuevasReferencias, signoActual);
+        guardarEstado(actuales, nuevasReferencias, signoActual, signoOp, vencAvisado);
         if (diaNuevo) guardarSerie(serie);
-        regenerarPagina(actuales, carrera, real, serie);
+        regenerarPagina(actuales, carrera, real, op, serie);
     }
 
     // ---------- Consulta a la API ----------
@@ -296,7 +376,8 @@ public class DolarMonitor {
             Double valor = extraerNumero(obj, campo);
             if (casa == null || valor == null) continue;
             if (!casasFiltro.isEmpty() && !casasFiltro.contains(casa.toLowerCase(Locale.ROOT))) continue;
-            lista.add(new Cotizacion(casa, nombre == null ? casa : nombre, valor));
+            lista.add(new Cotizacion(casa, nombre == null ? casa : nombre, valor,
+                    extraerNumero(obj, "compra")));
         }
         return lista;
     }
@@ -313,9 +394,29 @@ public class DolarMonitor {
 
     // ---------- La carrera ----------
 
-    /** Tasa diaria equivalente del FCI (capitaliza todos los dias). */
+    /** Tasa diaria equivalente del FCI hoy (capitaliza todos los dias). */
     private double tasaDiaria() {
         return tnaPesos / 365.0;
+    }
+
+    /**
+     * Factor de capitalizacion del FCI entre dos fechas, aplicando cada tramo
+     * de tasa en su periodo. Antes del primer tramo rige el primero; despues
+     * del ultimo, el ultimo (asi se proyecta a futuro con la tasa de hoy).
+     */
+    private double factorRenta(LocalDate desde, LocalDate hasta) {
+        double factor = 1.0;
+        for (int i = 0; i < tramosTasa.size(); i++) {
+            Tramo t = tramosTasa.get(i);
+            LocalDate a = (i == 0 || desde.isAfter(t.desde())) ? desde : t.desde();
+            LocalDate b = hasta;
+            if (i + 1 < tramosTasa.size() && tramosTasa.get(i + 1).desde().isBefore(b)) {
+                b = tramosTasa.get(i + 1).desde();
+            }
+            long dias = ChronoUnit.DAYS.between(a, b);
+            if (dias > 0) factor *= Math.pow(1 + t.tna() / 365.0, dias);
+        }
+        return factor;
     }
 
     private Carrera calcularCarrera(List<Cotizacion> actuales) {
@@ -327,10 +428,53 @@ public class DolarMonitor {
         long dias = ChronoUnit.DAYS.between(fechaReferencia, LocalDate.now(ZONA_HORARIA));
         if (dias < 0) dias = 0;
 
-        double carry = Math.pow(1 + tasaDiaria(), dias) - 1;
+        LocalDate hoy = LocalDate.now(ZONA_HORARIA);
+        double factor = factorRenta(fechaReferencia, hoy.isBefore(fechaReferencia) ? fechaReferencia : hoy);
+        double carry = factor - 1;
         double deval = ref.valor() / valorReferencia - 1;
-        double equilibrio = valorReferencia * Math.pow(1 + tasaDiaria(), dias);
-        return new Carrera(dias, carry, deval, equilibrio, ref.valor());
+        double equilibrio = valorReferencia * factor;
+        // La compra solo tiene sentido como "precio de salida" si la carrera se mide en venta.
+        Double compra = campo.equals("venta") ? ref.compra() : null;
+        return new Carrera(dias, carry, deval, equilibrio, ref.valor(), compra);
+    }
+
+    /** Como viene la compra de dolares ya hecha, contra haber dejado esos pesos en el FCI. */
+    private OpDolar calcularDolarizacion(Carrera carrera) {
+        if (dolarizacion == null || carrera == null || dolarizacion.precio() <= 0) return null;
+        LocalDate hoy = LocalDate.now(ZONA_HORARIA);
+        LocalDate fecha = dolarizacion.fecha();
+        LocalDate venc = dolarizacion.vencimiento();
+        if (hoy.isBefore(fecha)) return null;
+
+        long dias = ChronoUnit.DAYS.between(fecha, hoy);
+        // Interes en dolares simple, como un plazo fijo: se cobra hasta el vencimiento.
+        LocalDate corte = hoy.isAfter(venc) ? venc : hoy;
+        double usdHoy = 1 + dolarizacion.tasaUsd() * ChronoUnit.DAYS.between(fecha, corte) / 365.0;
+        double usdVenc = 1 + dolarizacion.tasaUsd() * Math.max(0, ChronoUnit.DAYS.between(fecha, venc)) / 365.0;
+
+        double rentaPesos = factorRenta(fecha, hoy) - 1;
+        double equilibrio = dolarizacion.precio() * (1 + rentaPesos) / usdHoy;
+        double equilibrioVenc = dolarizacion.precio() * factorRenta(fecha, venc.isAfter(hoy) ? venc : hoy)
+                / usdVenc;
+
+        double venta = carrera.valorActual();
+        Double compra = carrera.compraActual();
+        double rendVenta = usdHoy * venta / dolarizacion.precio() - 1;
+        Double rendCompra = compra == null ? null : usdHoy * compra / dolarizacion.precio() - 1;
+        return new OpDolar(dias, rentaPesos, rendVenta, rendCompra, equilibrio, equilibrioVenc,
+                ChronoUnit.DAYS.between(hoy, venc), venta, compra);
+    }
+
+    /**
+     * "arriba" si el precio de compra (lo que te dan si volves a pesos) supera el
+     * equilibrio al vencimiento, "abajo" si no. Misma banda muerta que la carrera.
+     */
+    private String signoDolarizacion(OpDolar op, String guardado) {
+        if (op == null || op.compra() == null) return guardado;
+        double margen = op.compra() / op.equilibrioVenc() - 1;
+        if (margen > BANDA_CRUCE) return "arriba";
+        if (margen < -BANDA_CRUCE) return "abajo";
+        return guardado != null ? guardado : (margen >= 0 ? "arriba" : "abajo");
     }
 
     // ---------- La carrera contra la inflacion ----------
@@ -427,22 +571,34 @@ public class DolarMonitor {
     }
 
     private String cargarSignoCarrera() {
+        return cargarCampoEstado("ganando");
+    }
+
+    /** Lee un campo de texto de primer nivel de ultimo_valor.json, o null. */
+    private String cargarCampoEstado(String nombre) {
         try {
             if (!Files.exists(ARCHIVO_ESTADO)) return null;
             String contenido = Files.readString(ARCHIVO_ESTADO, StandardCharsets.UTF_8);
-            Matcher m = Pattern.compile("\"ganando\"\\s*:\\s*\"([^\"]*)\"").matcher(contenido);
+            Matcher m = Pattern.compile("\"" + nombre + "\"\\s*:\\s*\"([^\"]*)\"").matcher(contenido);
             return m.find() ? m.group(1) : null;
         } catch (IOException e) {
             return null;
         }
     }
 
-    private void guardarEstado(List<Cotizacion> cotizaciones, Map<String, Double> referencia, String signo) {
+    private void guardarEstado(List<Cotizacion> cotizaciones, Map<String, Double> referencia, String signo,
+                               String signoOp, String vencAvisado) {
         StringBuilder sb = new StringBuilder();
         sb.append("{\n");
         sb.append("  \"actualizado\": \"").append(ahora()).append("\",\n");
         sb.append("  \"campo\": \"").append(campo).append("\",\n");
         sb.append("  \"ganando\": \"").append(signo == null ? "pesos" : signo).append("\",\n");
+        if (signoOp != null) {
+            sb.append("  \"dolarizacion\": \"").append(signoOp).append("\",\n");
+        }
+        if (vencAvisado != null) {
+            sb.append("  \"avisoVencimiento\": \"").append(vencAvisado).append("\",\n");
+        }
         sb.append("  \"_nota\": \"valor = ultima referencia avisada de cada cotizacion, ")
           .append("no necesariamente el valor vivo\",\n");
         sb.append("  \"cotizaciones\": [\n");
@@ -587,6 +743,32 @@ public class DolarMonitor {
                 c.equilibrio(), c.valorActual());
     }
 
+    private String mensajeCruceDolarizacion(OpDolar op, String signo) {
+        boolean arriba = "arriba".equals(signo);
+        return String.format(LOCALE_AR,
+                "TU COMPRA DE DOLARES CRUZO SU EQUILIBRIO%n%n"
+                        + "Dolar %s compra hoy: $%,.2f%n"
+                        + "Equilibrio al vencimiento (%s): $%,.2f%n%n%s",
+                casaReferencia, op.compra(),
+                dolarizacion.vencimiento().format(FORMATO_FECHA), op.equilibrioVenc(),
+                arriba
+                        ? "Por encima: aun volviendo a pesos al precio de compra, la compra del "
+                          + dolarizacion.fecha().format(FORMATO_FECHA) + " le gana al FCI."
+                        : "Por debajo: volviendo a pesos hoy, haber dejado esa plata en el FCI "
+                          + "rendiria mas.");
+    }
+
+    private String mensajeVencimiento(OpDolar op) {
+        return String.format(LOCALE_AR,
+                "VENCE TU COLOCACION EN DOLARES%n%n"
+                        + "Vence el %s (faltan %d dias).%n"
+                        + "Equilibrio al vencimiento: $%,.2f%n"
+                        + "Dolar %s hoy: venta $%,.2f%s",
+                dolarizacion.vencimiento().format(FORMATO_FECHA), op.diasAlVenc(),
+                op.equilibrioVenc(), casaReferencia, op.venta(),
+                op.compra() == null ? "" : String.format(LOCALE_AR, ", compra $%,.2f", op.compra()));
+    }
+
     private void notificarWhatsapp(String texto) {
         if (callmebotPhone.isEmpty() || callmebotApikey.isEmpty()) {
             System.out.println("[" + ahora() + "] CallMeBot no configurado, no se envia WhatsApp.");
@@ -609,7 +791,8 @@ public class DolarMonitor {
 
     // ---------- Pagina ----------
 
-    private void regenerarPagina(List<Cotizacion> actuales, Carrera carrera, Real real, List<Punto> serie) {
+    private void regenerarPagina(List<Cotizacion> actuales, Carrera carrera, Real real, OpDolar op,
+                                 List<Punto> serie) {
         String html = String.format(LOCALE_AR, """
                 <!DOCTYPE html>
                 <html lang="es">
@@ -692,10 +875,11 @@ public class DolarMonitor {
                 <body>
                   <p class="kicker">Monitor automático</p>
                   <h1>Dólar: renta vs devaluación</h1>
-                  <p class="lede">Compara tu posición en pesos (FCI money market, %s%% TNA) contra
+                  <p class="lede">Compara tu posición en pesos (FCI money market, %s%% TNA hoy) contra
                   quedarte en dólares, desde el %s. Avisa por WhatsApp cuando alguna cotización
                   se mueve o cuando la carrera se da vuelta.</p>
 
+                %s
                 %s
                 %s
                 %s
@@ -723,9 +907,9 @@ public class DolarMonitor {
                 </html>
                 """,
                 numeroAR(tnaPesos * 100), fechaReferencia.format(FORMATO_FECHA),
-                bloqueCarrera(carrera), bloqueReal(real), bloqueGrafico(serie),
+                bloqueCarrera(carrera), bloqueDolarizacion(op), bloqueReal(real), bloqueGrafico(serie),
                 bloqueCotizaciones(actuales), bloqueHistorial(),
-                bloqueCopiar(actuales, carrera, real, serie), ahora(), campo);
+                bloqueCopiar(actuales, carrera, real, op, serie), ahora(), campo);
 
         try {
             Files.createDirectories(ARCHIVO_PAGINA.getParent());
@@ -760,6 +944,7 @@ public class DolarMonitor {
                       <div class="metrica"><span class="lbl">Días</span>
                         <span class="val">%d</span></div>
                     </div>
+                    %s
                   </div>
                 """,
                 pesos ? "pesos" : "dolar",
@@ -767,7 +952,68 @@ public class DolarMonitor {
                 c.equilibrio(), fechaReferencia.format(FORMATO_FECHA),
                 escaparHtml(casaReferencia), c.valorActual(),
                 c.brechaPesos() >= 0 ? "+" : "", c.brechaPesos(),
-                c.carry() * 100, c.deval() * 100, c.ventaja() * 100, c.dias());
+                c.carry() * 100, c.deval() * 100, c.ventaja() * 100, c.dias(),
+                notaNeta(c));
+    }
+
+    /**
+     * La carrera neta del spread: si hoy volvieras a pesos, vendes al precio de
+     * compra, no al de venta. Entrar ya se cuenta a precio de venta.
+     */
+    private String notaNeta(Carrera c) {
+        Double devalNeta = c.devalNeta(valorReferencia);
+        if (devalNeta == null) return "";
+        double ventajaNeta = c.carry() - devalNeta;
+        double spread = c.valorActual() / c.compraActual() - 1;
+        return String.format(LOCALE_AR,
+                "<p class=\"hero-sub\" style=\"margin-top:14px\">Si hoy volvieras a pesos, "
+                + "vendiendo a <strong>$%,.2f</strong> (precio de compra, spread %.1f%%): "
+                + "devaluación neta %+.2f%%, ventaja de los pesos <strong>%+.2f pts</strong>. "
+                + "%s.</p>",
+                c.compraActual(), spread * 100, devalNeta * 100, ventajaNeta * 100,
+                ventajaNeta >= 0 ? "Medido en pesos, vienen ganando los pesos"
+                                 : "Medido en pesos, viene ganando el dólar");
+    }
+
+    /** Tarjeta de la compra de dolares ya hecha. Solo precios y tasas, nunca montos. */
+    private String bloqueDolarizacion(OpDolar op) {
+        if (op == null) return "";
+        boolean ganaVenta = op.venta() >= op.equilibrio();
+        String filaCompra = op.compra() == null ? "" : String.format(LOCALE_AR, """
+                      <div class="metrica"><span class="lbl">Si volvés a pesos (compra $%,.2f)</span>
+                        <span class="val">%+.2f%%</span></div>
+                """, op.compra(), op.rendCompra() * 100);
+        String vencTxt = op.diasAlVenc() >= 0
+                ? String.format(LOCALE_AR, "vence el %s, faltan %d días",
+                    dolarizacion.vencimiento().format(FORMATO_FECHA), op.diasAlVenc())
+                : String.format(LOCALE_AR, "venció el %s",
+                    dolarizacion.vencimiento().format(FORMATO_FECHA));
+        return String.format(LOCALE_AR, """
+                  <div class="card">
+                    <h2>Tu compra de dólares del %s</h2>
+                    <span class="pill %s">%s</span>
+                    <p class="hero">$%,.2f</p>
+                    <p class="hero-sub">Equilibrio hoy: el dólar al que esta compra empata con
+                    haber dejado esos pesos en el FCI. Pagaste <strong>$%,.2f</strong> y quedaron
+                    al %s%% anual en dólares (%s).</p>
+                    <div class="metricas">
+                      <div class="metrica"><span class="lbl">FCI en el mismo período</span>
+                        <span class="val">%+.2f%%</span></div>
+                      <div class="metrica"><span class="lbl">Si seguís en dólares (venta $%,.2f)</span>
+                        <span class="val">%+.2f%%</span></div>
+                %s    </div>
+                    <p class="hero-sub" style="margin-top:14px">Equilibrio al vencimiento, con la tasa
+                    del FCI de hoy: <strong>$%,.2f</strong>. Si al vencer el dólar está por encima
+                    (a precio de venta si te quedás en dólares, de compra si volvés a pesos),
+                    la compra habrá rendido más que el FCI.</p>
+                  </div>
+                """,
+                dolarizacion.fecha().format(FORMATO_FECHA),
+                ganaVenta ? "dolar" : "pesos",
+                ganaVenta ? "Viene ganando la compra" : "Viene ganando el FCI",
+                op.equilibrio(), dolarizacion.precio(), numeroAR(dolarizacion.tasaUsd() * 100), vencTxt,
+                op.rentaPesos() * 100, op.venta(), op.rendVenta() * 100, filaCompra,
+                op.equilibrioVenc());
     }
 
     /**
@@ -943,7 +1189,8 @@ public class DolarMonitor {
      * para pegar en claude.ai y preguntar. El texto vive en un <pre> oculto,
      * asi no hay que escaparlo como literal de JavaScript.
      */
-    private String bloqueCopiar(List<Cotizacion> actuales, Carrera carrera, Real real, List<Punto> serie) {
+    private String bloqueCopiar(List<Cotizacion> actuales, Carrera carrera, Real real, OpDolar op,
+                                List<Punto> serie) {
         return """
                   <div class="card">
                     <h2>Analizar con Claude</h2>
@@ -1009,18 +1256,19 @@ public class DolarMonitor {
                       });
                     })();
                   </script>
-                """.formatted(escaparHtml(contextoTexto(actuales, carrera, real, serie)));
+                """.formatted(escaparHtml(contextoTexto(actuales, carrera, real, op, serie)));
     }
 
     /** El resumen en texto plano que se copia al portapapeles. */
-    private String contextoTexto(List<Cotizacion> actuales, Carrera carrera, Real real, List<Punto> serie) {
+    private String contextoTexto(List<Cotizacion> actuales, Carrera carrera, Real real, OpDolar op,
+                                 List<Punto> serie) {
         StringBuilder sb = new StringBuilder();
         sb.append("CONTEXTO DEL MONITOR DE DÓLAR — snapshot del ").append(ahora())
           .append(" (hora de Buenos Aires)\n\n");
 
         sb.append("MI POSICIÓN\n");
         sb.append(String.format(LOCALE_AR,
-                "- Instrumento: FCI money market en pesos, TNA declarada %s%%%n"
+                "- Instrumento: FCI money market en pesos, TNA declarada hoy %s%%%n"
                         + "- Rendimiento efectivo: %.2f%% anual, %.3f%% mensual, %.4f%% diario "
                         + "(capitaliza todos los días)%n"
                         + "- Entré el %s, con el dólar %s (%s) a $%,.2f%n",
@@ -1029,6 +1277,15 @@ public class DolarMonitor {
                 (Math.pow(1 + tasaDiaria(), 30) - 1) * 100,
                 tasaDiaria() * 100,
                 fechaReferencia.format(FORMATO_FECHA), casaReferencia, campo, valorReferencia));
+        if (tramosTasa.size() > 1) {
+            sb.append("- Tramos de TNA del FCI:");
+            for (Tramo t : tramosTasa) {
+                sb.append(String.format(LOCALE_AR, " desde %s %s%%;",
+                        t.desde().format(FORMATO_FECHA), numeroAR(t.tna() * 100)));
+            }
+            sb.setLength(sb.length() - 1);
+            sb.append("\n");
+        }
 
         if (carrera != null) {
             sb.append(String.format(LOCALE_AR,
@@ -1046,6 +1303,33 @@ public class DolarMonitor {
                     casaReferencia, carrera.valorActual(),
                     carrera.brechaPesos() >= 0 ? "+" : "", carrera.brechaPesos(),
                     carrera.ganaPesos() ? "el FCI en pesos" : "el dólar"));
+            Double devalNeta = carrera.devalNeta(valorReferencia);
+            if (devalNeta != null) {
+                sb.append(String.format(LOCALE_AR,
+                        "- Si hoy volviera a pesos (vendiendo a compra $%,.2f, spread %.2f%%): "
+                                + "devaluación neta %+.3f%%, ventaja de los pesos %+.3f puntos%n",
+                        carrera.compraActual(), (carrera.valorActual() / carrera.compraActual() - 1) * 100,
+                        devalNeta * 100, (carrera.carry() - devalNeta) * 100));
+            }
+        }
+
+        if (op != null) {
+            sb.append(String.format(LOCALE_AR,
+                    "%nMI COMPRA DE DÓLARES DEL %s (%d días)%n"
+                            + "- Precio efectivo pagado: $%,.2f; colocados al %s%% anual en dólares, "
+                            + "vencimiento %s%n"
+                            + "- El FCI en el mismo período: %+.3f%%%n"
+                            + "- Si sigo en dólares (venta $%,.2f): %+.3f%%%n"
+                            + "%s"
+                            + "- Dólar de equilibrio hoy: $%,.2f%n"
+                            + "- Dólar de equilibrio al vencimiento (con la TNA de hoy): $%,.2f%n",
+                    dolarizacion.fecha().format(FORMATO_FECHA), op.dias(),
+                    dolarizacion.precio(), numeroAR(dolarizacion.tasaUsd() * 100),
+                    dolarizacion.vencimiento().format(FORMATO_FECHA),
+                    op.rentaPesos() * 100, op.venta(), op.rendVenta() * 100,
+                    op.compra() == null ? "" : String.format(LOCALE_AR,
+                            "- Si vuelvo a pesos (compra $%,.2f): %+.3f%%%n", op.compra(), op.rendCompra() * 100),
+                    op.equilibrio(), op.equilibrioVenc()));
         }
 
         if (real != null) {
