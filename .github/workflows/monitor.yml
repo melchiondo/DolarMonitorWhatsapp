@@ -41,11 +41,20 @@ jobs:
       CASAS_DESTACADAS: "oficial,blue"
 
       # --- Tablero: tu posición en pesos vs dolarizarte ---
-      TNA_PESOS: "17.5"
+      TNA_PESOS: "17.5"   # solo se usa si TASAS_PESOS está vacío
+      # Tramos de TNA del FCI: "desde:tna". Agregar uno nuevo cuando cambie la tasa.
+      TASAS_PESOS: "03/09/2026:17.5,23/11/2026:19"
       FECHA_REFERENCIA: "03/09/2026"
       VALOR_REFERENCIA: "1530"
       CASA_REFERENCIA: "oficial"
       IPC_ESTIMADO: "2.0"
+
+      # --- Compra de dólares ya hecha (vacío = no se muestra) ---
+      # Solo precio efectivo, tasa y fechas: nunca montos (la página es pública).
+      DOLARIZACION_FECHA: "23/11/2026"
+      DOLARIZACION_PRECIO: "1639.34"
+      DOLARIZACION_TASA_USD: "5"
+      DOLARIZACION_VENCIMIENTO: "21/02/2027"
 
       ITERACIONES: "11"
       INTERVALO_SEG: "300"
