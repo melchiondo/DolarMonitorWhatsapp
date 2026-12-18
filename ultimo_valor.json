@@ -1,16 +1,16 @@
 {
-  "actualizado": "18/12/2026 06:47:56",
+  "actualizado": "18/12/2026 14:44:56",
   "campo": "venta",
   "ganando": "dolar",
   "dolarizacion": "abajo",
   "_nota": "valor = ultima referencia avisada de cada cotizacion, no necesariamente el valor vivo",
   "cotizaciones": [
-    {"casa":"oficial","nombre":"Oficial","valor":1645.00},
-    {"casa":"blue","nombre":"Blue","valor":1695.00},
-    {"casa":"bolsa","nombre":"Bolsa","valor":1678.50},
+    {"casa":"oficial","nombre":"Oficial","valor":1650.00},
+    {"casa":"blue","nombre":"Blue","valor":1690.00},
+    {"casa":"bolsa","nombre":"Bolsa","valor":1654.50},
     {"casa":"contadoconliqui","nombre":"Contado con liquidación","valor":1746.70},
-    {"casa":"mayorista","nombre":"Mayorista","valor":1619.00},
-    {"casa":"cripto","nombre":"Cripto","valor":1740.08},
-    {"casa":"tarjeta","nombre":"Tarjeta","valor":2138.50}
+    {"casa":"mayorista","nombre":"Mayorista","valor":1622.00},
+    {"casa":"cripto","nombre":"Cripto","valor":1747.49},
+    {"casa":"tarjeta","nombre":"Tarjeta","valor":2145.00}
   ]
 }
