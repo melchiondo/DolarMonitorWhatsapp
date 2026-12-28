@@ -1,5 +1,4 @@
 [
-  {"fecha":"17/12/2026 16:10:49","casa":"blue","nombre":"Blue","valor":1695.00,"variacion":-5.00},
   {"fecha":"17/12/2026 16:10:49","casa":"bolsa","nombre":"Bolsa","valor":1651.80,"variacion":1.70},
   {"fecha":"17/12/2026 16:10:49","casa":"contadoconliqui","nombre":"Contado con liquidación","valor":1744.80,"variacion":3.00},
   {"fecha":"17/12/2026 16:10:49","casa":"cripto","nombre":"Cripto","valor":1742.93,"variacion":1.11},
@@ -48,5 +47,6 @@
   {"fecha":"23/12/2026 17:10:49","casa":"cripto","nombre":"Cripto","valor":1747.30,"variacion":-3.74},
   {"fecha":"23/12/2026 18:11:23","casa":"cripto","nombre":"Cripto","valor":1750.90,"variacion":3.60},
   {"fecha":"23/12/2026 20:50:24","casa":"cripto","nombre":"Cripto","valor":1749.47,"variacion":-1.43},
-  {"fecha":"24/12/2026 15:53:19","casa":"bolsa","nombre":"Bolsa","valor":1928.80,"variacion":264.90}
+  {"fecha":"24/12/2026 15:53:19","casa":"bolsa","nombre":"Bolsa","valor":1928.80,"variacion":264.90},
+  {"fecha":"27/12/2026 22:17:22","casa":"bolsa","nombre":"Bolsa","valor":1664.79,"variacion":-264.01}
 ]
